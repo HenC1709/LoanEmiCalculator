@@ -1,0 +1,647 @@
+@page
+@model IndexModel
+@using System.Globalization
+@{
+    string FormatMoney(decimal amount) => "$" + amount.ToString("N2", CultureInfo.InvariantCulture);
+}
+<!DOCTYPE html>
+<html lang="es" data-theme="light">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CuotaClara | Calculadora de Préstamos EMI, Prepago y Amortización</title>
+    <meta name="description" content="Calcula la cuota fija mensual EMI, simula abonos extra a capital y consulta la tabla completa de amortización anual y mensual." />
+    <script>
+        (function () {
+            try {
+                var savedTheme = localStorage.getItem('cuotaclara-theme');
+                if (savedTheme === 'dark' || savedTheme === 'light') {
+                    document.documentElement.setAttribute('data-theme', savedTheme);
+                }
+            } catch (e) { }
+        })();
+    </script>
+    <link rel="stylesheet" href="~/css/site.css" />
+    <script src="~/js/calculator.js" defer></script>
+</head>
+<body>
+    <a href="#contenido-principal" class="skip-link">Saltar al contenido principal</a>
+
+    <svg width="0" height="0" class="svg-defs" aria-hidden="true" focusable="false">
+        <defs>
+            <pattern id="patron-interes" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <rect width="8" height="8" fill="var(--interest-color)"></rect>
+                <line x1="0" y1="0" x2="0" y2="8" stroke="var(--bg-surface)" stroke-width="3" stroke-opacity="0.45"></line>
+            </pattern>
+        </defs>
+    </svg>
+
+    <header class="site-header">
+        <div class="container header-inner">
+            <div class="brand-block">
+                <a href="#contenido-principal" class="brand-wordmark">CuotaClara</a>
+                <span class="brand-tag">Cuaderno EMI y Amortización</span>
+            </div>
+
+            <button type="button"
+                    id="btn-mobile-menu"
+                    class="btn-outline mobile-menu-toggle"
+                    aria-expanded="false"
+                    aria-controls="site-nav">
+                <span class="menu-icon" aria-hidden="true">☰</span>
+                <span>Menú</span>
+            </button>
+
+            <nav id="site-nav" class="site-nav" aria-label="Secciones de la herramienta">
+                <ul class="nav-list">
+                    <li><a href="#calculadora">01 Calculadora</a></li>
+                    <li><a href="#abonos">02 Abonos extra</a></li>
+                    <li><a href="#amortizacion">03 Amortización</a></li>
+                    <li><a href="#escenarios">04 Comparador <span id="nav-scenario-count" class="count-pill">0</span></a></li>
+                </ul>
+                <div class="header-tools">
+                    <div class="currency-control">
+                        <label for="currency-select" class="sr-only">Símbolo monetario de visualización</label>
+                        <select id="currency-select" aria-label="Símbolo monetario de visualización">
+                            <option value="$|en-US">USD ($)</option>
+                            <option value="€|es-ES">EUR (€)</option>
+                            <option value="MX$|es-MX">MXN (MX$)</option>
+                            <option value="COP $|es-CO">COP ($)</option>
+                            <option value="S/|es-PE">PEN (S/)</option>
+                        </select>
+                    </div>
+                    <button type="button" id="btn-formula" class="btn-subtle" aria-haspopup="dialog" aria-controls="dialogo-formula">
+                        Fórmula EMI
+                    </button>
+                    <button type="button" id="btn-theme-toggle" class="btn-outline theme-btn" aria-pressed="false">
+                        <span id="theme-icon" aria-hidden="true">◐</span>
+                        <span id="theme-label">Modo oscuro</span>
+                    </button>
+                </div>
+            </nav>
+        </div>
+    </header>
+
+    <main id="contenido-principal" tabindex="-1">
+        <div id="live-polite" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+        <section class="intro-strip container">
+            <div class="intro-grid">
+                <div>
+                    <p class="ledger-index">Hoja de cálculo de deuda sobre saldo insoluto</p>
+                    <h1>Conoce cuánto pagas de capital y cuánto se va en intereses cada mes</h1>
+                </div>
+                <div class="intro-note">
+                    <p>
+                        Ajusta monto, tasa anual y plazo, o prueba abonos anticipados para medir cuántos meses e intereses puedes recortar antes de firmar un crédito.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <section id="calculadora" class="section-block container" aria-labelledby="heading-calculadora">
+            <div class="ledger-rule">
+                <span class="section-num">01</span>
+                <h2 id="heading-calculadora">Parámetros del préstamo y recibo mensual</h2>
+            </div>
+
+            <div id="error-summary" class="alert-error" role="alert" tabindex="-1" hidden>
+                <strong>Hay valores fuera de rango en el formulario:</strong>
+                <ul id="error-summary-list"></ul>
+            </div>
+
+            <div class="workbench-grid">
+                <form id="loan-form" class="ledger-panel form-panel" novalidate>
+                    <div class="preset-bar" role="group" aria-label="Perfiles de referencia editables">
+                        <span class="preset-caption">Perfiles de referencia editables:</span>
+                        <div class="preset-buttons">
+                            <button type="button" class="preset-btn is-active" data-preset="hipotecario" data-principal="120000" data-rate="8.5" data-months="240">
+                                Hipotecario (20 años)
+                            </button>
+                            <button type="button" class="preset-btn" data-preset="automotriz" data-principal="24000" data-rate="11.2" data-months="60">
+                                Automotriz (5 años)
+                            </button>
+                            <button type="button" class="preset-btn" data-preset="personal" data-principal="8500" data-rate="16.5" data-months="36">
+                                Personal (3 años)
+                            </button>
+                            <button type="button" class="preset-btn" data-preset="cero" data-principal="3600" data-rate="0" data-months="12">
+                                Meses sin intereses (0%)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="field-group">
+                        <div class="field-header">
+                            <label for="input-principal">Capital del préstamo</label>
+                            <span class="field-range-hint">100 a 100,000,000</span>
+                        </div>
+                        <div class="input-stepper-row">
+                            <button type="button" class="step-btn" data-step-target="input-principal" data-step-delta="-5000" aria-label="Reducir capital en 5,000">−</button>
+                            <div class="Affixed-input">
+                                <span class="currency-prefix" data-currency-symbol>$</span>
+                                <input type="number"
+                                       id="input-principal"
+                                       name="principal"
+                                       min="100"
+                                       max="100000000"
+                                       step="100"
+                                       value="120000"
+                                       inputmode="decimal"
+                                       aria-describedby="err-principal"
+                                       required />
+                            </div>
+                            <button type="button" class="step-btn" data-step-target="input-principal" data-step-delta="5000" aria-label="Aumentar capital en 5,000">+</button>
+                        </div>
+                        <div class="slider-row">
+                            <label for="range-principal" class="sr-only">Deslizador de capital del préstamo</label>
+                            <input type="range" id="range-principal" min="1000" max="1000000" step="1000" value="120000" />
+                            <div class="slider-marks" aria-hidden="true">
+                                <span>1 mil</span>
+                                <span>500 mil</span>
+                                <span>1 millón+</span>
+                            </div>
+                        </div>
+                        <p id="err-principal" class="field-error" hidden></p>
+                    </div>
+
+                    <div class="field-group">
+                        <div class="field-header">
+                            <label for="input-rate">Tasa de interés nominal anual (%)</label>
+                            <span class="field-range-hint">0% a 60%</span>
+                        </div>
+                        <div class="input-stepper-row">
+                            <button type="button" class="step-btn" data-step-target="input-rate" data-step-delta="-0.25" aria-label="Reducir tasa anual en 0.25 puntos">−</button>
+                            <div class="Affixed-input suffix-mode">
+                                <input type="number"
+                                       id="input-rate"
+                                       name="annualInterestRate"
+                                       min="0"
+                                       max="60"
+                                       step="0.05"
+                                       value="8.5"
+                                       inputmode="decimal"
+                                       aria-describedby="err-rate"
+                                       required />
+                                <span class="unit-suffix">% anual</span>
+                            </div>
+                            <button type="button" class="step-btn" data-step-target="input-rate" data-step-delta="0.25" aria-label="Aumentar tasa anual en 0.25 puntos">+</button>
+                        </div>
+                        <div class="slider-row">
+                            <label for="range-rate" class="sr-only">Deslizador de tasa anual</label>
+                            <input type="range" id="range-rate" min="0" max="35" step="0.1" value="8.5" />
+                            <div class="slider-marks" aria-hidden="true">
+                                <span>0%</span>
+                                <span>15%</span>
+                                <span>35%+</span>
+                            </div>
+                        </div>
+                        <p id="err-rate" class="field-error" hidden></p>
+                    </div>
+
+                    <div class="field-group">
+                        <div class="field-header">
+                            <label for="input-tenure">Plazo de pago</label>
+                            <div class="unit-toggle" role="group" aria-label="Unidad de plazo">
+                                <button type="button" id="unit-years" class="unit-btn is-selected" aria-pressed="true">Años</button>
+                                <button type="button" id="unit-months" class="unit-btn" aria-pressed="false">Meses</button>
+                            </div>
+                        </div>
+                        <div class="input-stepper-row">
+                            <button type="button" class="step-btn" id="tenure-minus" aria-label="Reducir plazo">−</button>
+                            <div class="Affixed-input suffix-mode">
+                                <input type="number"
+                                       id="input-tenure"
+                                       min="1"
+                                       max="40"
+                                       step="1"
+                                       value="20"
+                                       inputmode="numeric"
+                                       aria-describedby="tenure-equivalent err-tenure"
+                                       required />
+                                <span id="tenure-unit-suffix" class="unit-suffix">años</span>
+                            </div>
+                            <button type="button" class="step-btn" id="tenure-plus" aria-label="Aumentar plazo">+</button>
+                        </div>
+                        <div class="slider-row">
+                            <label for="range-tenure" class="sr-only">Deslizador de plazo</label>
+                            <input type="range" id="range-tenure" min="1" max="40" step="1" value="20" />
+                            <p id="tenure-equivalent" class="helper-line">Equivale a <strong>240 cuotas mensuales</strong> (máximo 40 años / 480 meses).</p>
+                        </div>
+                        <p id="err-tenure" class="field-error" hidden></p>
+                    </div>
+
+                    <div class="two-col-fields">
+                        <div class="field-group compact">
+                            <label for="select-start-month">Mes de primera cuota</label>
+                            <select id="select-start-month" name="startMonth">
+                                <option value="1">Enero</option>
+                                <option value="2">Febrero</option>
+                                <option value="3">Marzo</option>
+                                <option value="4">Abril</option>
+                                <option value="5">Mayo</option>
+                                <option value="6">Junio</option>
+                                <option value="7">Julio</option>
+                                <option value="8">Agosto</option>
+                                <option value="9">Septiembre</option>
+                                <option value="10">Octubre</option>
+                                <option value="11">Noviembre</option>
+                                <option value="12" selected>Diciembre</option>
+                            </select>
+                        </div>
+                        <div class="field-group compact">
+                            <label for="input-start-year">Año de inicio</label>
+                            <input type="number"
+                                   id="input-start-year"
+                                   name="startYear"
+                                   min="2000"
+                                   max="2100"
+                                   step="1"
+                                   value="2026"
+                                   inputmode="numeric"
+                                   aria-describedby="err-start-year"
+                                   required />
+                            <p id="err-start-year" class="field-error" hidden></p>
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button type="submit" id="btn-calculate" class="btn-primary">
+                            Calcular cuota y tabla
+                        </button>
+                        <button type="button" id="btn-save-scenario" class="btn-outline">
+                            Guardar en comparador
+                        </button>
+                        <button type="button" id="btn-reset" class="btn-subtle">
+                            Restablecer valores
+                        </button>
+                    </div>
+                </form>
+
+                <div class="ledger-panel receipt-panel" aria-live="polite">
+                    <div class="receipt-top">
+                        <div>
+                            <p class="receipt-kicker">Cuota fija mensual estimada (EMI)</p>
+                            <p id="res-monthly-emi" class="focal-emi tabular">@FormatMoney(Model.InitialResult.BaseMonthlyEmi)</p>
+                            <p id="res-emi-subnote" class="receipt-subnote">
+                                Tasa mensual efectiva: <strong class="tabular">0.708%</strong> · Última cuota en <strong id="res-payoff-date">@Model.InitialResult.PayoffLabelEffective</strong>
+                            </p>
+                        </div>
+                        <div id="calc-loading-badge" class="status-chip" role="status" hidden>
+                            Calculando en servidor...
+                        </div>
+                    </div>
+
+                    <div id="prepayment-callout" class="savings-banner" hidden>
+                        <div class="savings-title">Impacto de tus abonos extra activo</div>
+                        <p id="savings-detail-text"></p>
+                    </div>
+
+                    <dl class="receipt-metrics">
+                        <div class="metric-box">
+                            <dt>Capital solicitado</dt>
+                            <dd id="res-principal" class="tabular">@FormatMoney(Model.InitialResult.PrincipalAmount)</dd>
+                        </div>
+                        <div class="metric-box interest-box">
+                            <dt>Interés total a pagar</dt>
+                            <dd id="res-total-interest" class="tabular">@FormatMoney(Model.InitialResult.TotalInterestEffective)</dd>
+                        </div>
+                        <div class="metric-box total-box">
+                            <dt>Desembolso total (Capital + Interés)</dt>
+                            <dd id="res-total-payment" class="tabular">@FormatMoney(Model.InitialResult.TotalPaymentEffective)</dd>
+                        </div>
+                    </dl>
+
+                    <div class="split-meter-block">
+                        <div class="split-labels">
+                            <span class="legend-item">
+                                <span class="swatch swatch-principal" aria-hidden="true"></span>
+                                Capital: <strong id="res-principal-pct" class="tabular">@Model.InitialResult.PrincipalSharePercent.ToString("0.0", CultureInfo.InvariantCulture)%</strong>
+                            </span>
+                            <span class="legend-item">
+                                <span class="swatch swatch-interest" aria-hidden="true"></span>
+                                Interés (trama): <strong id="res-interest-pct" class="tabular">@Model.InitialResult.InterestSharePercent.ToString("0.0", CultureInfo.InvariantCulture)%</strong>
+                            </span>
+                        </div>
+                        <svg class="split-bar-svg" viewBox="0 0 600 26" width="600" height="26" role="img" aria-label="Proporción entre capital e interés total">
+                            <rect id="svg-bar-principal" x="0" y="0" width="288" height="26" fill="var(--brand-primary)"></rect>
+                            <rect id="svg-bar-interest" x="288" y="0" width="312" height="26" fill="url(#patron-interes)"></rect>
+                        </svg>
+                    </div>
+
+                    <div class="chart-container">
+                        <div class="chart-header">
+                            <h3>Evolución anual del saldo y composición de pagos</h3>
+                            <span id="chart-caption" class="chart-meta tabular">20 años</span>
+                        </div>
+                        <svg id="yearly-chart-svg"
+                             class="yearly-chart"
+                             viewBox="0 0 640 230"
+                             width="640"
+                             height="230"
+                             role="img"
+                             aria-labelledby="chart-title-svg">
+                            <title id="chart-title-svg">Gráfico anual de barras de capital pagado, interés pagado y línea de saldo restante</title>
+                        </svg>
+                        <div class="chart-legend-row">
+                            <span class="legend-item"><span class="swatch swatch-principal" aria-hidden="true"></span> Capital anual</span>
+                            <span class="legend-item"><span class="swatch swatch-interest" aria-hidden="true"></span> Interés anual (trama)</span>
+                            <span class="legend-item"><span class="line-swatch" aria-hidden="true"></span> Saldo insoluto al cierre</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="abonos" class="section-band" aria-labelledby="heading-abonos">
+            <div class="container">
+                <div class="ledger-rule">
+                    <span class="section-num">02</span>
+                    <h2 id="heading-abonos">Estrategia de abonos extra a capital</h2>
+                </div>
+                <p class="section-lead">
+                    Todo pago adicional va íntegro a reducir el saldo insoluto. Elige si prefieres terminar antes manteniendo la cuota mensual o bajar la cuota conservando el plazo original.
+                </p>
+
+                <div class="prepay-grid">
+                    <div class="field-group compact">
+                        <label for="input-extra-monthly">Abono extra cada mes</label>
+                        <div class="Affixed-input">
+                            <span class="currency-prefix" data-currency-symbol>$</span>
+                            <input type="number"
+                                   id="input-extra-monthly"
+                                   min="0"
+                                   max="100000000"
+                                   step="50"
+                                   value="0"
+                                   inputmode="decimal"
+                                   form="loan-form"
+                                   aria-describedby="err-extra-monthly" />
+                        </div>
+                        <p id="err-extra-monthly" class="field-error" hidden></p>
+                    </div>
+
+                    <div class="field-group compact">
+                        <label for="input-extra-yearly">Abono extra cada 12 meses</label>
+                        <div class="Affixed-input">
+                            <span class="currency-prefix" data-currency-symbol>$</span>
+                            <input type="number"
+                                   id="input-extra-yearly"
+                                   min="0"
+                                   max="100000000"
+                                   step="250"
+                                   value="0"
+                                   inputmode="decimal"
+                                   form="loan-form"
+                                   aria-describedby="err-extra-yearly" />
+                        </div>
+                        <p id="err-extra-yearly" class="field-error" hidden></p>
+                    </div>
+
+                    <div class="field-group compact">
+                        <label for="input-onetime-amount">Abono único extraordinario</label>
+                        <div class="Affixed-input">
+                            <span class="currency-prefix" data-currency-symbol>$</span>
+                            <input type="number"
+                                   id="input-onetime-amount"
+                                   min="0"
+                                   max="100000000"
+                                   step="500"
+                                   value="0"
+                                   inputmode="decimal"
+                                   form="loan-form"
+                                   aria-describedby="err-onetime-amount" />
+                        </div>
+                        <p id="err-onetime-amount" class="field-error" hidden></p>
+                    </div>
+
+                    <div class="field-group compact">
+                        <label for="input-onetime-month">Mes del abono único (1 a N)</label>
+                        <input type="number"
+                               id="input-onetime-month"
+                               min="1"
+                               max="480"
+                               step="1"
+                               value="12"
+                               inputmode="numeric"
+                               form="loan-form"
+                               aria-describedby="err-onetime-month" />
+                        <p id="err-onetime-month" class="field-error" hidden></p>
+                    </div>
+                </div>
+
+                <div class="strategy-footer">
+                    <fieldset class="strategy-fieldset">
+                        <legend>Destino del abono anticipado</legend>
+                        <div class="radio-cards">
+                            <label class="radio-card">
+                                <input type="radio" name="strategy" value="ReduceTenure" form="loan-form" checked />
+                                <span>
+                                    <strong>Reducir plazo total</strong>
+                                    <small>Conserva tu cuota actual y liquida la deuda en menos meses (mayor ahorro de interés).</small>
+                                </span>
+                            </label>
+                            <label class="radio-card">
+                                <input type="radio" name="strategy" value="ReduceEmi" form="loan-form" />
+                                <span>
+                                    <strong>Reducir cuota mensual</strong>
+                                    <small>Mantiene la fecha final del crédito y recalcula una cuota mensual más liviana.</small>
+                                </span>
+                            </label>
+                        </div>
+                    </fieldset>
+
+                    <div class="prepay-summary-card">
+                        <div class="prepay-stat">
+                            <span>Ahorro en intereses</span>
+                            <strong id="prep-interest-saved" class="tabular">$0.00</strong>
+                        </div>
+                        <div class="prepay-stat">
+                            <span>Tiempo recortado</span>
+                            <strong id="prep-months-saved" class="tabular">0 meses</strong>
+                        </div>
+                        <button type="button" id="btn-clear-prepay" class="btn-subtle">
+                            Limpiar abonos extra
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="amortizacion" class="section-block container" aria-labelledby="heading-amortizacion">
+            <div class="ledger-rule">
+                <span class="section-num">03</span>
+                <h2 id="heading-amortizacion">Libro mayor de amortización</h2>
+            </div>
+
+            <div class="table-toolbar">
+                <div class="tablist-wrap" role="tablist" aria-label="Nivel de detalle de amortización">
+                    <button type="button"
+                            role="tab"
+                            id="tab-yearly"
+                            aria-selected="true"
+                            aria-controls="panel-yearly"
+                            tabindex="0"
+                            class="tab-btn">
+                        Resumen anual
+                    </button>
+                    <button type="button"
+                            role="tab"
+                            id="tab-monthly"
+                            aria-selected="false"
+                            aria-controls="panel-monthly"
+                            tabindex="-1"
+                            class="tab-btn">
+                        Detalle mes a mes
+                    </button>
+                </div>
+
+                <div class="toolbar-actions">
+                    <div id="year-filter-wrap" class="year-filter" hidden>
+                        <label for="select-year-filter">Filtrar año:</label>
+                        <select id="select-year-filter">
+                            <option value="all">Todos los años</option>
+                        </select>
+                    </div>
+                    <button type="button" id="btn-export-csv" class="btn-outline">
+                        Descargar CSV mensual
+                    </button>
+                </div>
+            </div>
+
+            <div id="schedule-loading" class="state-box state-loading" role="status" hidden>
+                <span class="pulse-dot" aria-hidden="true"></span>
+                <span>Actualizando tabla de amortización y saldos acumulados...</span>
+            </div>
+
+            <div id="schedule-error" class="state-box state-error" role="alert" hidden>
+                <strong>No se pudo generar la tabla con los datos actuales.</strong>
+                <span id="schedule-error-msg">Corrige los campos señalados en el formulario y vuelve a calcular.</span>
+            </div>
+
+            <div id="schedule-empty" class="state-box state-empty" hidden>
+                <strong>No hay cuotas para el filtro seleccionado.</strong>
+                <span>Selecciona "Todos los años" o ajusta el plazo del préstamo para ver el desglose.</span>
+            </div>
+
+            <div id="panel-yearly" role="tabpanel" aria-labelledby="tab-yearly" class="table-card">
+                <div class="table-scroll" tabindex="0" role="region" aria-label="Tabla de amortización anual">
+                    <table class="ledger-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Año</th>
+                                <th scope="col" class="num">Saldo inicial</th>
+                                <th scope="col" class="num">Capital pagado</th>
+                                <th scope="col" class="num">Abono extra</th>
+                                <th scope="col" class="num">Interés pagado</th>
+                                <th scope="col" class="num">Total desembolsado</th>
+                                <th scope="col" class="num">Saldo final</th>
+                                <th scope="col" class="num">Avance</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-yearly">
+                            @foreach (var row in Model.InitialResult.YearlySchedule)
+                            {
+                                <tr>
+                                    <td><strong>Año @row.YearNumber</strong> <span class="muted-cell">(@row.CalendarYear)</span></td>
+                                    <td class="num tabular">@FormatMoney(row.OpeningBalance)</td>
+                                    <td class="num tabular">@FormatMoney(row.PrincipalPaid)</td>
+                                    <td class="num tabular">@FormatMoney(row.ExtraPaid)</td>
+                                    <td class="num tabular interest-cell">@FormatMoney(row.InterestPaid)</td>
+                                    <td class="num tabular">@FormatMoney(row.TotalPaid)</td>
+                                    <td class="num tabular">@FormatMoney(row.ClosingBalance)</td>
+                                    <td class="num tabular">@row.PaidOffPercent.ToString("0.0", CultureInfo.InvariantCulture)%</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div id="panel-monthly" role="tabpanel" aria-labelledby="tab-monthly" class="table-card" hidden>
+                <div class="table-scroll" tabindex="0" role="region" aria-label="Tabla de amortización mensual">
+                    <table class="ledger-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">#</th>
+                                <th scope="col">Periodo</th>
+                                <th scope="col" class="num">Saldo inicial</th>
+                                <th scope="col" class="num">Cuota base</th>
+                                <th scope="col" class="num">Capital</th>
+                                <th scope="col" class="num">Interés</th>
+                                <th scope="col" class="num">Abono extra</th>
+                                <th scope="col" class="num">Saldo final</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-monthly"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <section id="escenarios" class="section-block container" aria-labelledby="heading-escenarios">
+            <div class="ledger-rule">
+                <span class="section-num">04</span>
+                <h2 id="heading-escenarios">Comparador de escenarios guardados</h2>
+            </div>
+
+            <div class="scenarios-header">
+                <p>
+                    Guarda hasta tres configuraciones distintas en esta sesión para contrastar cuota mensual, costo financiero total y plazo efectivo lado a lado.
+                </p>
+                <button type="button" id="btn-clear-scenarios" class="btn-subtle" hidden>
+                    Vaciar comparador
+                </button>
+            </div>
+
+            <div id="scenarios-empty" class="state-box state-empty">
+                <strong>Aún no has guardado ningún escenario en el comparador.</strong>
+                <span>Configura un crédito en la sección 01 y pulsa "Guardar en comparador" para fijarlo aquí y contrastarlo con otra tasa o plazo.</span>
+            </div>
+
+            <div id="scenarios-grid" class="scenarios-grid" hidden></div>
+        </section>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container footer-inner">
+            <div>
+                <p class="footer-brand">CuotaClara</p>
+                <p class="footer-note">
+                    Herramienta de práctica financiera sobre sistema de amortización francés (cuota constante sobre saldo insoluto). Los cálculos no incluyen seguros, comisiones de apertura ni impuestos bancarios locales.
+                </p>
+            </div>
+            <div class="footer-links">
+                <a href="#calculadora">Volver a calculadora</a>
+                <a href="#amortizacion">Ir a tabla</a>
+                <button type="button" id="btn-footer-formula" class="link-button">Revisar fórmula matemática</button>
+            </div>
+        </div>
+    </footer>
+
+    <dialog id="dialogo-formula" class="ledger-dialog" aria-labelledby="dialog-title">
+        <div class="dialog-content">
+            <div class="dialog-header">
+                <h2 id="dialog-title">Fórmula matemática de la cuota EMI</h2>
+                <button type="button" id="btn-close-dialog" class="btn-outline" aria-label="Cerrar ventana de fórmula">
+                    Cerrar (Esc)
+                </button>
+            </div>
+            <p>
+                El sistema de cuota fija mensual (Equated Monthly Installment) calcula un pago constante sobre saldo insoluto mediante la siguiente ecuación:
+            </p>
+            <div class="formula-box tabular">
+                EMI = P × [ r × (1 + r)<sup>n</sup> ] / [ (1 + r)<sup>n</sup> − 1 ]
+            </div>
+            <ul class="formula-list">
+                <li><strong>P:</strong> capital inicial del préstamo.</li>
+                <li><strong>r:</strong> tasa mensual efectiva dividida entre cien (tasa nominal anual ÷ 12 ÷ 100).</li>
+                <li><strong>n:</strong> número total de cuotas mensuales.</li>
+                <li><strong>Caso tasa 0%:</strong> cuando la tasa anual es 0%, la cuota mensual equivale exactamente a <code>P ÷ n</code> sin cargos financieros.</li>
+                <li><strong>Conciliación del último mes:</strong> en la cuota final se ajusta el redondeo de centavos para que el saldo insoluto cierre siempre en <code>0.00</code>.</li>
+            </ul>
+        </div>
+    </dialog>
+
+    <script id="initial-calculation-data" type="application/json">@Html.Raw(Model.InitialResultJson)</script>
+</body>
+</html>
